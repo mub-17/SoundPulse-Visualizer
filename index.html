@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audio Loudness & Spectrum Analyzer</title>
+  <style>
+    :root {
+      --bg-dark: #0f1117;
+      --panel-bg: #181b24;
+      --panel-border: #2a2e3d;
+      --accent-blue: #3b82f6;
+      --accent-cyan: #06b6d4;
+      --accent-green: #10b981;
+      --accent-yellow: #f59e0b;
+      --accent-red: #ef4444;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      padding: 20px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 15px;
+      border-bottom: 1px solid var(--panel-border);
+      flex-wrap: wrap;
+      gap: 15px;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      letter-spacing: -0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .indicator-light {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--accent-red);
+      box-shadow: 0 0 8px var(--accent-red);
+    }
+
+    .indicator-light.active {
+      background-color: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+    }
+
+    /* Control Panel */
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 15px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 15px;
+      align-items: center;
+    }
+
+    .btn {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.9rem;
+    }
+
+    .btn:hover { background: #1d4ed8; }
+    .btn-secondary { background: #374151; }
+    .btn-secondary:hover { background: #4b5563; }
+    .btn-danger { background: #dc2626; }
+    .btn-danger:hover { background: #b91c1c; }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    select, input[type="range"] {
+      background: #111318;
+      color: var(--text-main);
+      border: 1px solid var(--panel-border);
+      padding: 6px 10px;
+      border-radius: 6px;
+      outline: none;
+      font-size: 0.85rem;
+    }
+
+    input[type="range"] {
+      cursor: pointer;
+      height: 6px;
+      appearance: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent-blue);
+    }
+
+    /* Metric Cards Grid */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 15px;
+    }
+
+    .metric-card {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .metric-title {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+    }
+
+    .metric-value {
+      font-size: 1.6rem;
+      font-weight: 700;
+      font-family: monospace;
+      color: var(--text-main);
+    }
+
+    .metric-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    /* Visualizer Grid */
+    .visualizer-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 20px;
+      flex-grow: 1;
+    }
+
+    @media (max-width: 480px) {
+      .visualizer-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .viz-card {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+
+    .viz-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .viz-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    canvas {
+      width: 100%;
+      height: 200px;
+      background: #0b0c10;
+      border-radius: 6px;
+      display: block;
+    }
+
+    /* DB VU Meter Styling */
+    .vu-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      height: 200px;
+      justify-content: center;
+      padding: 10px;
+      background: #0b0c10;
+      border-radius: 6px;
+    }
+
+    .vu-bar-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .vu-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-family: monospace;
+    }
+
+    .vu-track {
+      height: 20px;
+      background: #1a1d26;
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .vu-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #10b981 0%, #10b981 60%, #f59e0b 80%, #ef4444 100%);
+      transition: width 0.05s ease-out;
+    }
+
+    .vu-peak-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #ffffff;
+      box-shadow: 0 0 4px #ffffff;
+      left: 0%;
+      transition: left 0.1s linear;
+    }
+
+    .clip-badge {
+      background: var(--panel-border);
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+
+    .clip-badge.active {
+      background: var(--accent-red);
+      color: white;
+      box-shadow: 0 0 6px var(--accent-red);
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>
+      <div id="statusIndicator" class="indicator-light"></div>
+      Audio Loudness & Spectrum Analyzer
+    </h1>
+    <div id="deviceContainer" class="control-group">
+      <label for="deviceSelect">Microphone:</label>
+      <select id="deviceSelect"><option value="">Default Input</option></select>
+    </div>
+  </header>
+
+  <!-- Controls Bar -->
+  <div class="controls-bar">
+    <button id="toggleMicBtn" class="btn">Start Audio Capture</button>
+    <button id="freezeBtn" class="btn btn-secondary" disabled>Freeze View</button>
+    
+    <div class="control-group">
+      <label for="gainSlider">Sensitivity:</label>
+      <input type="range" id="gainSlider" min="0.1" max="5.0" step="0.1" value="1.0">
+      <span id="gainVal">1.0x</span>
+    </div>
+
+    <div class="control-group">
+      <label for="fftSelect">FFT Resolution:</label>
+      <select id="fftSelect">
+        <option value="256">256</option>
+        <option value="512">512</option>
+        <option value="1024" selected>1024</option>
+        <option value="2048">2048</option>
+        <option value="4096">4096</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="testToneBtn">Generator:</label>
+      <button id="testToneBtn" class="btn btn-secondary">440Hz Test Tone</button>
+    </div>
+  </div>
+
+  <!-- Real-Time Metrics -->
+  <div class="metrics-grid">
+    <div class="metric-card">
+      <span class="metric-title">RMS Loudness</span>
+      <span id="rmsDbVal" class="metric-value">-∞ dB</span>
+      <span class="metric-sub">Full Scale (dBFS)</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-title">Peak Level</span>
+      <span id="peakDbVal" class="metric-value">-∞ dB</span>
+      <span class="metric-sub">Hold: <span id="peakHoldVal">-∞</span> dB</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-title">Dominant Pitch</span>
+      <span id="pitchVal" class="metric-value">--- Hz</span>
+      <span id="noteVal" class="metric-sub">Note: --</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-title">Spectral Centroid</span>
+      <span id="centroidVal" class="metric-value">0 Hz</span>
+      <span class="metric-sub">Audio Brightness</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-title">Signal Status</span>
+      <span id="clipStatus" class="metric-value" style="font-size:1.2rem; margin-top:5px;">Nominal</span>
+      <span class="metric-sub">Clipping Counter: <span id="clipCount">0</span></span>
+    </div>
+  </div>
+
+  <!-- Visualizers Grid -->
+  <div class="visualizer-grid">
+
+    <!-- 1. VU & Peak Level Gauge -->
+    <div class="viz-card">
+      <div class="viz-header">
+        <span class="viz-title">Volume / Peak Level Gauge</span>
+        <span id="clipBadge" class="clip-badge">CLIP</span>
+      </div>
+      <div class="vu-container">
+        <div class="vu-bar-wrapper">
+          <div class="vu-label-row">
+            <span>RMS Loudness</span>
+            <span id="rmsPercentText">0%</span>
+          </div>
+          <div class="vu-track">
+            <div id="rmsBar" class="vu-fill"></div>
+          </div>
+        </div>
+
+        <div class="vu-bar-wrapper" style="margin-top: 15px;">
+          <div class="vu-label-row">
+            <span>Instantaneous Peak</span>
+            <span id="peakPercentText">0%</span>
+          </div>
+          <div class="vu-track">
+            <div id="peakBar" class="vu-fill"></div>
+            <div id="peakHoldIndicator" class="vu-peak-line"></div>
+          </div>
+        </div>
+        <div class="vu-label-row" style="margin-top: 5px;">
+          <span>-60 dB</span>
+          <span>-36 dB</span>
+          <span>-18 dB</span>
+          <span>-6 dB</span>
+          <span>0 dB</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Oscilloscope Waveform -->
+    <div class="viz-card">
+      <div class="viz-header">
+        <span class="viz-title">Oscilloscope (Time-Domain Waveform)</span>
+      </div>
+      <canvas id="waveformCanvas"></canvas>
+    </div>
+
+    <!-- 3. Frequency Spectrum -->
+    <div class="viz-card">
+      <div class="viz-header">
+        <span class="viz-title">Frequency Spectrum (FFT)</span>
+      </div>
+      <canvas id="spectrumCanvas"></canvas>
+    </div>
+
+    <!-- 4. Spectrogram (Waterfall) -->
+    <div class="viz-card">
+      <div class="viz-header">
+        <span class="viz-title">Spectrogram (Time vs Frequency Heatmap)</span>
+      </div>
+      <canvas id="spectrogramCanvas"></canvas>
+    </div>
+
+    <!-- 5. Audio-Reactive Visualizer -->
+    <div class="viz-card">
+      <div class="viz-header">
+        <span class="viz-title">Audio-Reactive Kinetic Ring</span>
+      </div>
+      <canvas id="reactiveCanvas"></canvas>
+    </div>
+
+    <!-- 6. Rolling Loudness History -->
+    <div class="viz-card">
+      <div class="viz-header">
+        <span class="viz-title">Rolling Loudness Trend (10 Sec)</span>
+      </div>
+      <canvas id="historyCanvas"></canvas>
+    </div>
+
+  </div>
+
+  <script>
+    // State & Audio Variables
+    let audioCtx = null;
+    let analyserNode = null;
+    let gainNode = null;
+    let micStream = null;
+    let isCapturing = false;
+    let isFrozen = false;
+    let isTestTone = false;
+    let testOscillator = null;
+
+    let peakHoldDb = -Infinity;
+    let peakHoldTimer = null;
+    let clippingCount = 0;
+
+    // History Buffer for Trend Chart
+    const historyLength = 200;
+    const rmsHistory = new Array(historyLength).fill(-60);
+    const peakHistory = new Array(historyLength).fill(-60);
+
+    // DOM Elements
+    const toggleMicBtn = document.getElementById('toggleMicBtn');
+    const freezeBtn = document.getElementById('freezeBtn');
+    const testToneBtn = document.getElementById('testToneBtn');
+    const deviceSelect = document.getElementById('deviceSelect');
+    const gainSlider = document.getElementById('gainSlider');
+    const gainValDisplay = document.getElementById('gainVal');
+    const fftSelect = document.getElementById('fftSelect');
+    const statusIndicator = document.getElementById('statusIndicator');
+
+    const rmsDbVal = document.getElementById('rmsDbVal');
+    const peakDbVal = document.getElementById('peakDbVal');
+    const peakHoldVal = document.getElementById('peakHoldVal');
+    const pitchVal = document.getElementById('pitchVal');
+    const noteVal = document.getElementById('noteVal');
+    const centroidVal = document.getElementById('centroidVal');
+    const clipStatus = document.getElementById('clipStatus');
+    const clipCount = document.getElementById('clipCount');
+    const clipBadge = document.getElementById('clipBadge');
+
+    const rmsBar = document.getElementById('rmsBar');
+    const peakBar = document.getElementById('peakBar');
+    const peakHoldIndicator = document.getElementById('peakHoldIndicator');
+    const rmsPercentText = document.getElementById('rmsPercentText');
+    const peakPercentText = document.getElementById('peakPercentText');
+
+    // Canvases
+    const waveformCanvas = document.getElementById('waveformCanvas');
+    const spectrumCanvas = document.getElementById('spectrumCanvas');
+    const spectrogramCanvas = document.getElementById('spectrogramCanvas');
+    const reactiveCanvas = document.getElementById('reactiveCanvas');
+    const historyCanvas = document.getElementById('historyCanvas');
+
+    // Canvas Contexts
+    const waveCtx = waveformCanvas.getContext('2d');
+    const specCtx = spectrumCanvas.getContext('2d');
+    const gramCtx = spectrogramCanvas.getContext('2d');
+    const reactCtx = reactiveCanvas.getContext('2d');
+    const histCtx = historyCanvas.getContext('2d');
+
+    // Spectrogram Temp Canvas for shifting image
+    const gramTempCanvas = document.createElement('canvas');
+    const gramTempCtx = gramTempCanvas.getContext('2d');
+
+    // Auto-resize canvases for Retina display crispness
+    function setupCanvases() {
+      const canvases = [waveformCanvas, spectrumCanvas, spectrogramCanvas, reactiveCanvas, historyCanvas];
+      canvases.forEach(c => {
+        const rect = c.getBoundingClientRect();
+        c.width = rect.width * window.devicePixelRatio;
+        c.height = rect.height * window.devicePixelRatio;
+      });
+      gramTempCanvas.width = spectrogramCanvas.width;
+      gramTempCanvas.height = spectrogramCanvas.height;
+    }
+    window.addEventListener('resize', setupCanvases);
+    setupCanvases();
+
+    // Populate Available Input Devices
+    async function populateDevices() {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioInputs = devices.filter(d => d.kind === 'audioinput');
+        deviceSelect.innerHTML = audioInputs.map((d, i) => 
+          `<option value="${d.deviceId}">${d.label || `Microphone ${i + 1}`}</option>`
+        ).join('');
+      } catch (err) {
+        console.warn('Could not enumerate devices:', err);
+      }
+    }
+    navigator.mediaDevices.addEventListener('devicechange', populateDevices);
+
+    // Initialize Web Audio Pipeline
+    async function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
+
+      analyserNode = audioCtx.createAnalyser();
+      analyserNode.fftSize = parseInt(fftSelect.value);
+      analyserNode.smoothingTimeConstant = 0.7;
+
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = parseFloat(gainSlider.value);
+
+      gainNode.connect(analyserNode);
+    }
+
+    // Start Microphone Capture
+    async function startMicrophone() {
+      await initAudio();
+
+      if (isTestTone) stopTestTone();
+
+      const deviceId = deviceSelect.value;
+      const constraints = {
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true
+      };
+
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia(constraints);
+        const source = audioCtx.createMediaStreamSource(micStream);
+        source.connect(gainNode);
+
+        isCapturing = true;
+        toggleMicBtn.textContent = 'Stop Audio Capture';
+        toggleMicBtn.classList.replace('btn', 'btn-danger');
+        statusIndicator.classList.add('active');
+        freezeBtn.disabled = false;
+
+        populateDevices();
+        requestAnimationFrame(renderLoop);
+      } catch (err) {
+        alert('Microphone access denied or error: ' + err.message);
+      }
+    }
+
+    // Stop Microphone
+    function stopMicrophone() {
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+      isCapturing = false;
+      toggleMicBtn.textContent = 'Start Audio Capture';
+      toggleMicBtn.className = 'btn';
+      statusIndicator.classList.remove('active');
+      freezeBtn.disabled = true;
+    }
+
+    // Toggle Generator Tone
+    async function toggleTestTone() {
+      if (isTestTone) {
+        stopTestTone();
+      } else {
+        if (isCapturing) stopMicrophone();
+        await initAudio();
+
+        testOscillator = audioCtx.createOscillator();
+        testOscillator.type = 'sine';
+        testOscillator.frequency.value = 440; // A4
+        testOscillator.connect(gainNode);
+        testOscillator.start();
+
+        isTestTone = true;
+        testToneBtn.textContent = 'Stop Test Tone';
+        testToneBtn.classList.replace('btn-secondary', 'btn-danger');
+        statusIndicator.classList.add('active');
+        freezeBtn.disabled = false;
+
+        requestAnimationFrame(renderLoop);
+      }
+    }
+
+    function stopTestTone() {
+      if (testOscillator) {
+        testOscillator.stop();
+        testOscillator.disconnect();
+        testOscillator = null;
+      }
+      isTestTone = false;
+      testToneBtn.textContent = '440Hz Test Tone';
+      testToneBtn.className = 'btn btn-secondary';
+      if (!isCapturing) {
+        statusIndicator.classList.remove('active');
+        freezeBtn.disabled = true;
+      }
+    }
+
+    // Event Listeners
+    toggleMicBtn.addEventListener('click', () => {
+      if (isCapturing) stopMicrophone();
+      else startMicrophone();
+    });
+
+    testToneBtn.addEventListener('click', toggleTestTone);
+
+    freezeBtn.addEventListener('click', () => {
+      isFrozen = !isFrozen;
+      freezeBtn.textContent = isFrozen ? 'Resume View' : 'Freeze View';
+      freezeBtn.classList.toggle('btn-danger', isFrozen);
+    });
+
+    gainSlider.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      gainValDisplay.textContent = `${val.toFixed(1)}x`;
+      if (gainNode) gainNode.gain.value = val;
+    });
+
+    fftSelect.addEventListener('change', (e) => {
+      if (analyserNode) analyserNode.fftSize = parseInt(e.target.value);
+    });
+
+    // Helper: Linear to dBFS
+    function amplitudeToDb(amp) {
+      if (amp <= 0.00001) return -Infinity;
+      return 20 * Math.log10(amp);
+    }
+
+    // Helper: Convert Frequency to Pitch & Musical Note
+    function getNoteFromFreq(freq) {
+      if (freq <= 0) return '--';
+      const notes = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+      const midiNumber = Math.round(12 * Math.log2(freq / 440) + 69);
+      const noteName = notes[midiNumber % 12];
+      const octave = Math.floor(midiNumber / 12) - 1;
+      return `${noteName}${octave}`;
+    }
+
+    // MAIN RENDER LOOP
+    function renderLoop() {
+      if ((!isCapturing && !isTestTone) || isFrozen) return;
+
+      const bufferLength = analyserNode.frequencyBinCount;
+      const timeData = new Float32Array(analyserNode.fftSize);
+      const freqData = new Uint8Array(bufferLength);
+
+      analyserNode.getFloatTimeDomainData(timeData);
+      analyserNode.getByteFrequencyData(freqData);
+
+      // --- 1. CALCULATE RMS & PEAK METRICS ---
+      let sumSquares = 0;
+      let maxAmp = 0;
+
+      for (let i = 0; i < timeData.length; i++) {
+        const val = timeData[i];
+        sumSquares += val * val;
+        if (Math.abs(val) > maxAmp) maxAmp = Math.abs(val);
+      }
+
+      const rmsAmp = Math.sqrt(sumSquares / timeData.length);
+      const rmsDb = amplitudeToDb(rmsAmp);
+      const peakDb = amplitudeToDb(maxAmp);
+
+      // Clipping Detection
+      if (maxAmp >= 0.99) {
+        clippingCount++;
+        clipCount.textContent = clippingCount;
+        clipStatus.textContent = "CLIPPING!";
+        clipStatus.style.color = "var(--accent-red)";
+        clipBadge.classList.add('active');
+      } else {
+        clipStatus.textContent = "Nominal";
+        clipStatus.style.color = "var(--accent-green)";
+        clipBadge.classList.remove('active');
+      }
+
+      // Peak Hold Logic
+      if (peakDb > peakHoldDb) {
+        peakHoldDb = peakDb;
+        clearTimeout(peakHoldTimer);
+        peakHoldTimer = setTimeout(() => { peakHoldDb = -Infinity; }, 2000);
+      }
+
+      // Update Metric UI Text
+      rmsDbVal.textContent = isFinite(rmsDb) ? `${rmsDb.toFixed(1)} dB` : '-∞ dB';
+      peakDbVal.textContent = isFinite(peakDb) ? `${peakDb.toFixed(1)} dB` : '-∞ dB';
+      peakHoldVal.textContent = isFinite(peakHoldDb) ? peakHoldDb.toFixed(1) : '-∞';
+
+      // VU Bars Percentage (Mapping -60dB -> 0dB to 0% -> 100%)
+      const rmsPct = Math.max(0, Math.min(100, ((rmsDb + 60) / 60) * 100));
+      const peakPct = Math.max(0, Math.min(100, ((peakDb + 60) / 60) * 100));
+      const peakHoldPct = Math.max(0, Math.min(100, ((peakHoldDb + 60) / 60) * 100));
+
+      rmsBar.style.width = `${rmsPct}%`;
+      peakBar.style.width = `${peakPct}%`;
+      peakHoldIndicator.style.left = `${peakHoldPct}%`;
+
+      rmsPercentText.textContent = `${Math.round(rmsPct)}%`;
+      peakPercentText.textContent = `${Math.round(peakPct)}%`;
+
+      // --- 2. SPECTRAL CENTROID & DOMINANT PITCH ---
+      let maxBinVal = 0;
+      let maxBinIdx = 0;
+      let weightedSum = 0;
+      let totalFreqSum = 0;
+
+      const nyquist = audioCtx.sampleRate / 2;
+      const binWidth = nyquist / bufferLength;
+
+      for (let i = 0; i < bufferLength; i++) {
+        const amp = freqData[i];
+        if (amp > maxBinVal) {
+          maxBinVal = amp;
+          maxBinIdx = i;
+        }
+        const freq = i * binWidth;
+        weightedSum += freq * amp;
+        totalFreqSum += amp;
+      }
+
+      const dominantFreq = maxBinVal > 30 ? Math.round(maxBinIdx * binWidth) : 0;
+      const centroid = totalFreqSum > 0 ? Math.round(weightedSum / totalFreqSum) : 0;
+
+      pitchVal.textContent = dominantFreq > 0 ? `${dominantFreq} Hz` : '--- Hz';
+      noteVal.textContent = dominantFreq > 0 ? `Note: ${getNoteFromFreq(dominantFreq)}` : 'Note: --';
+      centroidVal.textContent = `${centroid} Hz`;
+
+      // --- 3. DRAW VISUALIZERS ---
+      drawWaveform(timeData);
+      drawSpectrum(freqData, binWidth);
+      drawSpectrogram(freqData);
+      drawReactiveOrb(rmsPct, freqData);
+      drawHistory(rmsDb, peakDb);
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    // --- CANVAS DRAWING FUNCTIONS ---
+
+    // Oscilloscope Waveform
+    function drawWaveform(timeData) {
+      const w = waveformCanvas.width;
+      const h = waveformCanvas.height;
+      waveCtx.clearRect(0, 0, w, h);
+
+      // Grid background
+      waveCtx.strokeStyle = '#1e222d';
+      waveCtx.lineWidth = 1;
+      waveCtx.beginPath();
+      waveCtx.moveTo(0, h / 2); waveCtx.lineTo(w, h / 2);
+      waveCtx.moveTo(w / 2, 0); waveCtx.lineTo(w / 2, h);
+      waveCtx.stroke();
+
+      // Wave path
+      waveCtx.strokeStyle = '#3b82f6';
+      waveCtx.lineWidth = 2 * window.devicePixelRatio;
+      waveCtx.beginPath();
+
+      const sliceWidth = w / timeData.length;
+      let x = 0;
+
+      for (let i = 0; i < timeData.length; i++) {
+        const v = timeData[i];
+        const y = (0.5 + v * 0.5) * h;
+        if (i === 0) waveCtx.moveTo(x, y);
+        else waveCtx.lineTo(x, y);
+        x += sliceWidth;
+      }
+
+      waveCtx.stroke();
+    }
+
+    // Frequency Spectrum (Bars + Curve)
+    function drawSpectrum(freqData, binWidth) {
+      const w = spectrumCanvas.width;
+      const h = spectrumCanvas.height;
+      specCtx.clearRect(0, 0, w, h);
+
+      const barCount = Math.min(freqData.length, 128);
+      const barWidth = w / barCount;
+
+      for (let i = 0; i < barCount; i++) {
+        const val = freqData[i] / 255;
+        const barHeight = val * h;
+
+        const hue = (i / barCount) * 220 + 160; // Cyan to Purple
+        specCtx.fillStyle = `hsla(${hue}, 80%, 50%, 0.8)`;
+        specCtx.fillRect(i * barWidth, h - barHeight, barWidth - 1, barHeight);
+      }
+    }
+
+    // Spectrogram Waterfall Heatmap
+    function drawSpectrogram(freqData) {
+      const w = spectrogramCanvas.width;
+      const h = spectrogramCanvas.height;
+
+      // Copy existing canvas state to temp canvas, shifted left by 2px
+      gramTempCtx.drawImage(spectrogramCanvas, 0, 0);
+      gramCtx.clearRect(0, 0, w, h);
+      gramCtx.drawImage(gramTempCanvas, -2, 0);
+
+      // Draw new vertical slice on the far right edge
+      const sliceWidth = 2;
+      const binHeight = h / freqData.length;
+
+      for (let i = 0; i < freqData.length; i++) {
+        const val = freqData[i]; // 0 - 255
+        // Heatmap color calculation: Dark -> Blue -> Green -> Red
+        const hue = (1 - val / 255) * 240;
+        gramCtx.fillStyle = `hsl(${hue}, 100%, ${val > 10 ? val / 4 : 0}%)`;
+        gramCtx.fillRect(w - sliceWidth, h - (i + 1) * binHeight, sliceWidth, binHeight);
+      }
+    }
+
+    // Audio-Reactive Pulsing Orb
+    function drawReactiveOrb(rmsPct, freqData) {
+      const w = reactiveCanvas.width;
+      const h = reactiveCanvas.height;
+      const centerX = w / 2;
+      const centerY = h / 2;
+
+      reactCtx.clearRect(0, 0, w, h);
+
+      const baseRadius = Math.min(w, h) * 0.2;
+      const pulseRadius = baseRadius + (rmsPct / 100) * baseRadius * 0.8;
+
+      // Outer Glow Aura
+      const gradient = reactCtx.createRadialGradient(centerX, centerY, baseRadius * 0.5, centerX, centerY, pulseRadius * 1.5);
+      gradient.addColorStop(0, 'rgba(59, 130, 246, 0.8)');
+      gradient.addColorStop(0.5, 'rgba(6, 182, 212, 0.4)');
+      gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+      reactCtx.fillStyle = gradient;
+      reactCtx.beginPath();
+      reactCtx.arc(centerX, centerY, pulseRadius * 1.5, 0, Math.PI * 2);
+      reactCtx.fill();
+
+      // Frequency Spikes Around Circle
+      const points = 64;
+      reactCtx.strokeStyle = '#06b6d4';
+      reactCtx.lineWidth = 2 * window.devicePixelRatio;
+      reactCtx.beginPath();
+
+      for (let i = 0; i < points; i++) {
+        const angle = (i / points) * Math.PI * 2;
+        const freqVal = freqData[i % freqData.length] / 255;
+        const radius = pulseRadius + freqVal * 30 * window.devicePixelRatio;
+
+        const x = centerX + Math.cos(angle) * radius;
+        const y = centerY + Math.sin(angle) * radius;
+
+        if (i === 0) reactCtx.moveTo(x, y);
+        else reactCtx.lineTo(x, y);
+      }
+      reactCtx.closePath();
+      reactCtx.stroke();
+    }
+
+    // Rolling Loudness History Trend
+    function drawHistory(rmsDb, peakDb) {
+      const w = historyCanvas.width;
+      const h = historyCanvas.height;
+
+      // Update history arrays
+      rmsHistory.push(isFinite(rmsDb) ? rmsDb : -60);
+      rmsHistory.shift();
+
+      peakHistory.push(isFinite(peakDb) ? peakDb : -60);
+      peakHistory.shift();
+
+      histCtx.clearRect(0, 0, w, h);
+
+      // Grid Lines (-48dB, -24dB, -6dB)
+      histCtx.strokeStyle = '#1e222d';
+      histCtx.lineWidth = 1;
+      [-48, -24, -6].forEach(db => {
+        const y = h - ((db + 60) / 60) * h;
+        histCtx.beginPath();
+        histCtx.moveTo(0, y);
+        histCtx.lineTo(w, y);
+        histCtx.stroke();
+      });
+
+      // Draw Peak Line
+      drawLine(peakHistory, '#f59e0b', 1);
+      // Draw RMS Line
+      drawLine(rmsHistory, '#10b981', 2);
+    }
+
+    function drawLine(dataArray, color, strokeWidth) {
+      const w = historyCanvas.width;
+      const h = historyCanvas.height;
+      const step = w / (dataArray.length - 1);
+
+      histCtx.strokeStyle = color;
+      histCtx.lineWidth = strokeWidth * window.devicePixelRatio;
+      histCtx.beginPath();
+
+      for (let i = 0; i < dataArray.length; i++) {
+        const db = Math.max(-60, Math.min(0, dataArray[i]));
+        const y = h - ((db + 60) / 60) * h;
+        const x = i * step;
+
+        if (i === 0) histCtx.moveTo(x, y);
+        else histCtx.lineTo(x, y);
+      }
+      histCtx.stroke();
+    }
+  </script>
+</body>
+</html>
